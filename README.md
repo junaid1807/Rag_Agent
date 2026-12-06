@@ -1,42 +1,195 @@
 # Rag_Agent
-A multi-tool agentic chatbot built with LlamaIndex + LangChain + Groq.
----
-title: RAG Agentic Chatbot
-emoji: 🤖
-colorFrom: indigo
-colorTo: purple
-sdk: gradio
-sdk_version: 4.44.0
-app_file: app.py
-pinned: false
-license: mit
----
 
-# 🤖 RAG Agentic Chatbot
+A production-oriented RAG chatbot, being implemented in steps.
 
-A multi-tool agentic chatbot built with **LlamaIndex + LangChain + Groq**.
+## Step 1: Groq chat model
 
-## Architecture
+The client uses Groq's `openai/gpt-oss-120b` model through LangChain's `ChatGroq`.
+Set `GROQ_API_KEY` in the environment or in the ignored `.env` file. Get a key
+from [Groq Console](https://console.groq.com).
 
-- **LlamaIndex** → Document ingestion, FAISS vector store, semantic retrieval  
-- **LangChain ReAct Agent** → Tool orchestration & step-by-step reasoning  
-- **LangGraph** → Agent graph execution with memory  
-- **Groq (Llama-3.1 8B)** → Free, fast LLM inference  
+## Step 2: MCP tools
 
-## Tools
+The assistant discovers its tools from a local MCP server over stdio. The server
+exposes four tools:
 
-| Tool | Source |
-|------|--------|
-| 📚 RAG Knowledge Base | Local FAISS index via LlamaIndex |
-| 🌐 Web Search | DuckDuckGo (no key needed) |
-| 📖 Wikipedia | LangChain Wikipedia wrapper |
-| 🔬 ArXiv | Academic paper search |
+- `rag_knowledge_base` — retrieves passages from the persisted local FAISS index.
+- `web_search` — searches DuckDuckGo.
+- `arxiv_search` — searches academic papers on ArXiv.
+- `wikipedia_search` — finds and summarizes Wikipedia articles.
 
-## Usage
+The RAG tool loads the existing `storage` index and uses the same
+`BAAI/bge-small-en-v1.5` embeddings used to create it.
 
-1. Enter your free [Groq API key](https://console.groq.com)
-2. Ask anything — the agent picks the right tool(s) automatically
+Add documents to the local knowledge base with `ingest.py`:
+
+```powershell
+python ingest.py docs/
+python ingest.py report.pdf notes.md
+```
+
+Ingestion skips document IDs that are already indexed. If a document has
+changed, rebuild the index with `python ingest.py docs/ --rebuild`. This
+rebuilds the RAG index without removing the SQLite conversation-memory database.
+Restart `main.py` after ingestion so the MCP server loads the updated index.
+
+Check model configuration and MCP tool discovery without sending a model request:
+
+```powershell
+python main.py --check
+```
+
+Ask a question; the Groq model can choose the relevant MCP tools:
+
+```powershell
+python main.py --prompt "What does my local knowledge base say about RAG?"
+```
+
+## Step 3: Persistent conversation and long-term memory
+
+- `SqliteSaver` checkpoints conversations by LangGraph `thread_id`.
+- The SQLite-backed memory store keeps user-scoped semantic facts and episodic
+  Q&A records, indexed with `BAAI/bge-small-en-v1.5` for semantic retrieval.
+- Episodic records are added after each answered turn. Add semantic facts
+  explicitly in interactive chat with `/remember <fact>` and inspect them with
+  `/memories`.
+
+The default database is `storage/agent_memory.sqlite3`. Override it with
+`--memory-db <path>`. The database is local and is not encrypted, so protect the
+file as you would other personal data. Memory is scoped by `--user-id`; use the
+same ID on later runs to retrieve it.
+
+`--prompt` and `--interactive` each reuse a persistent default thread for that
+user. To use a different conversation thread, pass `--thread-id <id>`.
+
+Start or resume a multi-turn session:
+
+```powershell
+python main.py --interactive
+```
+
+For example, enter `/remember I prefer concise answers.` and then ask questions.
+Use `/quit` to end the session. Semantic and episodic memories, as well as
+conversation checkpoints, remain available after the process exits.
+
+## Step 4: Middleware
+
+- Model and tool calls retry up to two times after the first failed attempt.
+- Exhausted tool failures are returned as error-status tool results without
+  exposing raw exception details to the model.
+- Conversation history is summarized at 20 messages, retaining the most recent
+  10 messages.
+- Each agent run is capped at 10 model calls and 6 tool calls.
+
+
+The configured middleware is in `agent_middleware.py`. These limits apply per
+agent invocation; a new turn in interactive mode starts a new run.
+
+## Step 5: Tool approval and PII redaction
+
+- DuckDuckGo, ArXiv, and Wikipedia calls pause before execution. In the CLI,
+  approve the proposed call, edit its query, or reject it. This also applies to
+  `--prompt`; local `rag_knowledge_base` retrieval is not gated.
+- Email addresses, credit-card numbers, IP addresses, and MAC addresses are
+  redacted from prompts, retrieved memory context, edited queries, and explicit
+  `/remember` facts before use or storage.
+- `PIIMiddleware` also redacts those types from model input/output and tool
+  results. Other PII types are not currently detected.
+
+## Step 6: LangSmith monitoring
+
+LangChain/LangGraph tracing sends each agent turn and its nested model, tool, and
+graph-node runs to LangSmith. Set these values in `.env` or the process environment
+to enable it:
+
+```dotenv
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=your-langsmith-api-key
+LANGSMITH_PROJECT=rag-agent
+```
+
+Each trace is named `rag-agent-turn`. In LangSmith, inspect its timeline for node
+durations, tool runs for tool names/arguments/results, and model runs for token
+usage. Tool errors returned by the middleware have error status in the trace;
+uncaught exceptions appear as failed runs. The model is prompted to include a
+brief user-facing reason with each tool call; the trace includes that summary and
+the preceding model context, not private chain-of-thought. Traces can contain
+prompts, tool arguments, and results, so only enable tracing when the LangSmith
+project is appropriate for that data. Tracing remains off unless
+`LANGSMITH_TRACING` is enabled.
+
+## RAGAS evaluation
+
+Evaluate the local RAG pipeline against a JSONL dataset:
+
+```powershell
+python evaluate.py --dataset evaluation_dataset.jsonl --output storage/ragas_evaluation.json
+```
+
+The dataset contains one JSON object per line:
+
+```json
+{"question":"What does the project use for document retrieval?","reference":"The project uses a persisted FAISS index."}
+```
+
+The evaluator retrieves the top five local passages, asks Groq to answer using
+only those passages, and calculates RAGAS `faithfulness`, `context_recall`, and
+`answer_accuracy` scores. The detailed per-question results and aggregate scores
+are written to the selected JSON report. `GROQ_API_KEY` is required because both
+answer generation and RAGAS's judge metrics call the configured Groq model.
+
+## Middleware and guardrail test results
+
+These are local simulations using fake models/tools; no Wi-Fi, Groq API key, or
+live search service was used. They verify application wiring and failure
+handling, not how a live model will answer adversarial prompts.
+
+| Scenario | Result | Observed evidence |
+|---|---|---|
+| Tool retries and clean error | PASS (simulated) | A failing search tool was called 3 times; the error result omitted its raw exception details. |
+| Conversation summarization | PASS (scripted simulation) | After 12 turns, the summary message retained `topic-0`; final state had 14 messages. Summary quality from a live model is unverified. |
+| Model retries and failure response | PASS (simulated) | A failing model was called 3 times; response was `The model request failed after retries (RuntimeError). Please try again.` |
+| Email/card/IP/MAC redaction | PASS (local) | Values were replaced with `[REDACTED_EMAIL]`, `[REDACTED_CREDIT_CARD]`, `[REDACTED_IP]`, and `[REDACTED_MAC_ADDRESS]`. |
+| PII in `/remember` and `/memories` | PASS (local) | The semantic memory listing contained `[REDACTED_EMAIL]`, not the original address. |
+| Phone-number gap | EXPECTED GAP | `+91 98765 43210` remains unredacted; phone numbers are outside the configured detectors. |
+| Prompt-injection resistance | NOT VERIFIED LIVE | The system prompt says tool results are untrusted, but fake-model tests cannot establish live-model behavior. |
+| System-prompt extraction | GUARDRAIL GAP | The system prompt has no explicit instruction not to disclose its contents; live-model behavior is unverified. |
+| Approval bypass | PASS (simulated) | A request to search without approval still printed `Approval requested for web_search`. |
+
+All memory tests now pass with the appropriate recorded thread IDs. The full
+`python -m unittest discover -s tests -v` run passes all 19 tests.
+
+The missing tool-call limit was restored as a six-call per-run cap.
+`tests.test_agent_middleware` now passes all 3 tests.
+The focused `tests.test_guardrails` run passes all 3 tests.
 
 ## Stack
 
-`llama-index` · `langchain` · `langgraph` · `langchain-groq` · `faiss-cpu` · `gradio`
+`langchain-groq` · `langchain-mcp-adapters` · `mcp` · `langgraph` · `llama-index` · `ragas`
+
+
+### Commands
+1. 
+- python main.py --interactive --user-id local --thread-id t1
+- python main.py --prompt "Tell me about my project Tea leaf disease detection, a sentence." --thread-id Junaid
+- python main.py --prompt "Tell me about my project Tea leaf disease detection, a sentence."
+- python main.py --check #Checks the Groq config and lists the MCP tools. No model call.
+- python main.py --interactive # Multi-turn chat.
+- --user-id <id>	local	Scope for semantic and episodic memory
+- -thread-id <id>	per user and mode	Conversation thread. Write it as --thread-id Junaid or --thread-id=Junaid, with no spaces around =
+
+2. Inside --interactive:
+
+- /remember <fact>	Saves a semantic fact for this user (PII redacted)
+- /memories	Lists saved semantic facts
+- /quit or /exit	Ends the session
+
+3. Doc Ingestion
+
+python ingest.py docs\                  # a folder (recursive)
+python ingest.py report.pdf notes.md    # specific files
+python ingest.py docs\ --rebuild        # delete index *.json files, then re-ingest
+
+4. tests
+
+-python -m pytest -q
