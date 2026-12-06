@@ -7,7 +7,7 @@ from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from llama_index.vector_stores.faiss import FaissVectorStore
 from mcp.server.fastmcp import FastMCP
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 STORAGE_DIR = PROJECT_ROOT / "storage"
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 RESULT_LIMIT = 5
@@ -140,6 +140,11 @@ def wikipedia_search(query: str) -> str:
     return "\n\n---\n\n".join(pages) or "No accessible Wikipedia articles were found."
 
 
-if __name__ == "__main__":
+def main() -> None:
+    global _RAG_INDEX
     _RAG_INDEX = _load_index()
     mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

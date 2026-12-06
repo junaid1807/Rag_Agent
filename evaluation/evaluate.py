@@ -11,12 +11,12 @@ from llama_index.core import StorageContext, VectorStoreIndex, load_index_from_s
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from llama_index.vector_stores.faiss import FaissVectorStore
 
-from llm_client import MODEL_NAME, create_chat_model
+from app.llm.client import MODEL_NAME, create_chat_model
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 STORAGE_DIR = PROJECT_ROOT / "storage"
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
-DEFAULT_DATASET = PROJECT_ROOT / "evaluation_dataset.jsonl"
+DEFAULT_DATASET = Path(__file__).resolve().parent / "dataset.jsonl"
 DEFAULT_OUTPUT = PROJECT_ROOT / "storage" / "ragas_evaluation.json"
 
 

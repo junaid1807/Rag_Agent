@@ -21,28 +21,28 @@ exposes four tools:
 The RAG tool loads the existing `storage` index and uses the same
 `BAAI/bge-small-en-v1.5` embeddings used to create it.
 
-Add documents to the local knowledge base with `ingest.py`:
+Add documents to the local knowledge base with the ingestion module:
 
 ```powershell
-python ingest.py docs/
-python ingest.py report.pdf notes.md
+python -m app.rag.ingestion docs/
+python -m app.rag.ingestion report.pdf notes.md
 ```
 
 Ingestion skips document IDs that are already indexed. If a document has
-changed, rebuild the index with `python ingest.py docs/ --rebuild`. This
+changed, rebuild the index with `python -m app.rag.ingestion docs/ --rebuild`. This
 rebuilds the RAG index without removing the SQLite conversation-memory database.
-Restart `main.py` after ingestion so the MCP server loads the updated index.
+Restart the agent after ingestion so the MCP server loads the updated index.
 
 Check model configuration and MCP tool discovery without sending a model request:
 
 ```powershell
-python main.py --check
+python -m app.main --check
 ```
 
 Ask a question; the Groq model can choose the relevant MCP tools:
 
 ```powershell
-python main.py --prompt "What does my local knowledge base say about RAG?"
+python -m app.main --prompt "What does my local knowledge base say about RAG?"
 ```
 
 ## Step 3: Persistent conversation and long-term memory
@@ -65,8 +65,28 @@ user. To use a different conversation thread, pass `--thread-id <id>`.
 Start or resume a multi-turn session:
 
 ```powershell
-python main.py --interactive
+python -m app.main --interactive
 ```
+
+## FastAPI backend
+
+Start the API locally:
+
+```powershell
+uvicorn app.main:app --reload
+```
+
+Open [http://localhost:8000/docs](http://localhost:8000/docs) to explore the API.
+Send `POST /api/chat` a JSON body such as `{"message":"What is in my knowledge base?"}`.
+The response includes the agent's answer and a `thread_id`; pass that ID on later
+requests to continue the same conversation.
+
+Web, ArXiv, and Wikipedia calls still require human approval. If the agent requests
+one, the chat response has `status: "approval_required"` and lists the proposed
+actions. Send `POST /api/chat/approve` the returned `thread_id` and one decision per
+action (`approve`, `reject`, or `edit` with a replacement `query`) to resume the
+agent. The API has no authentication yet; keep it bound to localhost and do not
+expose it to untrusted networks.
 
 For example, enter `/remember I prefer concise answers.` and then ask questions.
 Use `/quit` to end the session. Semantic and episodic memories, as well as
@@ -82,7 +102,7 @@ conversation checkpoints, remain available after the process exits.
 - Each agent run is capped at 10 model calls and 6 tool calls.
 
 
-The configured middleware is in `agent_middleware.py`. These limits apply per
+The configured middleware is in `app/middleware/agent_middleware.py`. These limits apply per
 agent invocation; a new turn in interactive mode starts a new run.
 
 ## Step 5: Tool approval and PII redaction
@@ -120,10 +140,10 @@ project is appropriate for that data. Tracing remains off unless
 
 ## RAGAS evaluation
 
-Evaluate the local RAG pipeline against a JSONL dataset:
+Evaluate the local RAG pipeline against the JSONL dataset in `evaluation/`:
 
 ```powershell
-python evaluate.py --dataset evaluation_dataset.jsonl --output storage/ragas_evaluation.json
+python -m evaluation.evaluate --dataset evaluation/dataset.jsonl --output storage/ragas_evaluation.json
 ```
 
 The dataset contains one JSON object per line:
@@ -170,11 +190,11 @@ The focused `tests.test_guardrails` run passes all 3 tests.
 
 ### Commands
 1. 
-- python main.py --interactive --user-id local --thread-id t1
-- python main.py --prompt "Tell me about my project Tea leaf disease detection, a sentence." --thread-id Junaid
-- python main.py --prompt "Tell me about my project Tea leaf disease detection, a sentence."
-- python main.py --check #Checks the Groq config and lists the MCP tools. No model call.
-- python main.py --interactive # Multi-turn chat.
+- python -m app.main --interactive --user-id local --thread-id t1
+- python -m app.main --prompt "Tell me about my project Tea leaf disease detection, a sentence." --thread-id Junaid
+- python -m app.main --prompt "Tell me about my project Tea leaf disease detection, a sentence."
+- python -m app.main --check #Checks the Groq config and lists the MCP tools. No model call.
+- python -m app.main --interactive # Multi-turn chat.
 - --user-id <id>	local	Scope for semantic and episodic memory
 - -thread-id <id>	per user and mode	Conversation thread. Write it as --thread-id Junaid or --thread-id=Junaid, with no spaces around =
 
@@ -186,10 +206,13 @@ The focused `tests.test_guardrails` run passes all 3 tests.
 
 3. Doc Ingestion
 
-python ingest.py docs\                  # a folder (recursive)
-python ingest.py report.pdf notes.md    # specific files
-python ingest.py docs\ --rebuild        # delete index *.json files, then re-ingest
+python -m app.rag.ingestion docs\                  # a folder (recursive)
+python -m app.rag.ingestion report.pdf notes.md    # specific files
+python -m app.rag.ingestion docs\ --rebuild        # delete index *.json files, then re-ingest
 
 4. tests
 
 -python -m pytest -q
+
+Application code lives under `app/`; evaluation code and its dataset live under
+`evaluation/`. Use the module commands above instead of root-level scripts.

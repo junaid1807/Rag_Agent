@@ -13,9 +13,9 @@ from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.memory import InMemoryStore
 
-from agent_middleware import build_agent_middleware, redact_pii_text
-from main import run_agent_turn
-from memory import AgentMemory
+from app.main import run_agent_turn
+from app.memory.long_term_memory import AgentMemory
+from app.middleware.agent_middleware import build_agent_middleware, redact_pii_text
 
 
 def make_memory() -> AgentMemory:
@@ -153,7 +153,7 @@ class GuardrailTests(unittest.IsolatedAsyncioTestCase):
                 )
 
                 with patch(
-                    "main._read_console_input",
+                    "app.main._read_console_input",
                     new_callable=AsyncMock,
                 ) as read_input:
                     read_input.side_effect = inputs

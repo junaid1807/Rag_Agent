@@ -2,11 +2,11 @@ import os
 import unittest
 from unittest.mock import patch
 
-from llm_client import MODEL_NAME, create_chat_model
+from app.llm.client import MODEL_NAME, create_chat_model
 
 
 class CreateChatModelTests(unittest.TestCase):
-    @patch("llm_client.ChatGroq")
+    @patch("app.llm.client.ChatGroq")
     def test_creates_groq_model_with_configured_model(self, chat_groq):
         model = create_chat_model(api_key="  test-key  ")
 

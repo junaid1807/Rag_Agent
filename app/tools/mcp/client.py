@@ -8,8 +8,7 @@ from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
 
-PROJECT_ROOT = Path(__file__).resolve().parent
-MCP_SERVER_PATH = PROJECT_ROOT / "mcp_server.py"
+MCP_SERVER_PATH = Path(__file__).resolve().with_name("server.py")
 MCP_SERVER_NAME = "rag_research"
 SERVER_ENVIRONMENT_KEYS = (
     "PATH",

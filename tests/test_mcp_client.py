@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from mcp_client import (
+from app.tools.mcp.client import (
     EXPECTED_TOOL_NAMES,
     _mcp_server_environment,
     mcp_tools_session,
