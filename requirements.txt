@@ -4,6 +4,7 @@ llama-index-embeddings-huggingface
 llama-index-llms-groq
 llama-index-vector-stores-faiss
 faiss-cpu
+fastapi>=0.110.0
 langchain
 langchain-groq
 langchain-community
@@ -18,3 +19,5 @@ sentence-transformers
 python-dotenv
 ddgs
 ragas>=0.4.4
+pytest
+uvicorn[standard]>=0.29.0

@@ -1,11 +1,11 @@
 """Add documents to the local FAISS index used by the RAG knowledge base.
 
 Usage:
-    python ingest.py docs/
-    python ingest.py report.pdf notes.md
-    python ingest.py docs/ --rebuild
+    python -m app.rag.ingestion docs/
+    python -m app.rag.ingestion report.pdf notes.md
+    python -m app.rag.ingestion docs/ --rebuild
 
-Restart main.py afterwards; the MCP server loads the index at startup.
+Restart the agent afterwards; the MCP server loads the index at startup.
 """
 
 import argparse
@@ -23,7 +23,7 @@ from llama_index.core.schema import Document
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from llama_index.vector_stores.faiss import FaissVectorStore
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STORAGE_DIR = PROJECT_ROOT / "storage"
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 EMBEDDING_DIMENSIONS = 384

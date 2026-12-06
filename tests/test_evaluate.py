@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from evaluate import (
+from evaluation.evaluate import (
     load_evaluation_cases,
     retrieve_contexts,
     write_evaluation_output,

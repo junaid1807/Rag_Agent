@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import ingest
+from app.rag import ingestion as ingest
 
 
 class IngestTests(unittest.TestCase):

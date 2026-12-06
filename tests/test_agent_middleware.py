@@ -23,7 +23,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.prebuilt.tool_node import ToolRuntime
 from langgraph.store.memory import InMemoryStore
 
-from agent_middleware import (
+from app.middleware.agent_middleware import (
     EXTERNAL_TOOL_NAMES,
     MODEL_CALL_RUN_LIMIT,
     PII_TYPES,
@@ -32,8 +32,8 @@ from agent_middleware import (
     TOOL_CALL_RUN_LIMIT,
     ToolErrorMiddleware,
 )
-from main import build_agent
-from memory import AgentMemory
+from app.main import build_agent
+from app.memory.long_term_memory import AgentMemory
 
 
 def make_tool_request():
@@ -140,7 +140,7 @@ class AgentMiddlewareWiringTests(unittest.TestCase):
             checkpointer=InMemorySaver(),
         )
 
-        with patch("main.create_agent") as create_agent:
+        with patch("app.agents.graph.create_agent") as create_agent:
             build_agent(model, [], memory)
 
         middleware = create_agent.call_args.kwargs["middleware"]

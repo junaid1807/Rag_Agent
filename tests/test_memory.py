@@ -9,8 +9,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.store.memory import InMemoryStore
 
-from main import run_agent_turn
-from memory import AgentMemory, SQLiteMemoryStore
+from app.main import run_agent_turn
+from app.memory.long_term_memory import AgentMemory, SQLiteMemoryStore
 
 
 class AgentMemoryTests(unittest.TestCase):
