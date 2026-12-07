@@ -64,7 +64,7 @@ def main() -> None:
     parser.add_argument(
         "--rebuild",
         action="store_true",
-        help="Delete the existing index files first (the SQLite memory DB is kept).",
+        help="Delete existing index files first (database-backed memory is unaffected).",
     )
     args = parser.parse_args()
 

@@ -30,7 +30,7 @@ python -m app.rag.ingestion report.pdf notes.md
 
 Ingestion skips document IDs that are already indexed. If a document has
 changed, rebuild the index with `python -m app.rag.ingestion docs/ --rebuild`. This
-rebuilds the RAG index without removing the SQLite conversation-memory database.
+rebuilds the RAG index without affecting database-backed conversation memory.
 Restart the agent after ingestion so the MCP server loads the updated index.
 
 Check model configuration and MCP tool discovery without sending a model request:
@@ -45,19 +45,46 @@ Ask a question; the Groq model can choose the relevant MCP tools:
 python -m app.main --prompt "What does my local knowledge base say about RAG?"
 ```
 
-## Step 3: Persistent conversation and long-term memory
+## Step 3: PostgreSQL persistence
 
-- `SqliteSaver` checkpoints conversations by LangGraph `thread_id`.
-- The SQLite-backed memory store keeps user-scoped semantic facts and episodic
-  Q&A records, indexed with `BAAI/bge-small-en-v1.5` for semantic retrieval.
+- `AsyncPostgresSaver` checkpoints conversations by LangGraph `thread_id`.
+- The SQLAlchemy-backed memory store keeps user-scoped semantic facts and
+  episodic Q&A records, indexed with `BAAI/bge-small-en-v1.5` for semantic retrieval.
 - Episodic records are added after each answered turn. Add semantic facts
   explicitly in interactive chat with `/remember <fact>` and inspect them with
   `/memories`.
 
-The default database is `storage/agent_memory.sqlite3`. Override it with
-`--memory-db <path>`. The database is local and is not encrypted, so protect the
-file as you would other personal data. Memory is scoped by `--user-id`; use the
-same ID on later runs to retrieve it.
+Start the PostgreSQL container and apply the schema migration:
+
+```powershell
+docker compose up -d postgres
+alembic upgrade head
+```
+
+Set `POSTGRES_PASSWORD` in `.env` before starting the container; copy
+`.env.example` as a starting point and replace its placeholder. The app builds
+its local connection URL from that password, or you can set `DATABASE_URL` or
+pass `--database-url <url>` to the CLI. The container publishes port 5433 by
+default to avoid conflicts with a PostgreSQL service already using 5432; override
+with `POSTGRES_PORT` if needed. Docker stores database files in the named
+`postgres_data` volume.
+
+The existing `storage/agent_memory.sqlite3` file is left untouched; its data is
+not automatically imported into PostgreSQL. Memory is scoped by `--user-id`;
+use the same ID on later runs to retrieve it.
+
+On Windows, run the app's persistent PostgreSQL mode under WSL/Linux. Psycopg's
+async connection needs a selector event loop, while this app's MCP stdio
+transport needs the Windows proactor loop. From WSL, install the project
+dependencies and start the app as usual:
+
+```bash
+uv venv --python 3.11 .venv-wsl
+source .venv-wsl/bin/activate
+uv sync --active
+alembic upgrade head
+uvicorn app.main:app --reload --port 8001
+```
 
 `--prompt` and `--interactive` each reuse a persistent default thread for that
 user. To use a different conversation thread, pass `--thread-id <id>`.
@@ -73,10 +100,10 @@ python -m app.main --interactive
 Start the API locally:
 
 ```powershell
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --port 7000
 ```
 
-Open [http://localhost:8000/docs](http://localhost:8000/docs) to explore the API.
+Open [http://localhost:7000/docs](http://localhost:7000/docs) to explore the API.
 Send `POST /api/chat` a JSON body such as `{"message":"What is in my knowledge base?"}`.
 The response includes the agent's answer and a `thread_id`; pass that ID on later
 requests to continue the same conversation.
