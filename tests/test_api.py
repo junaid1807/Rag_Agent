@@ -39,11 +39,19 @@ class FakeChatService:
 
 class ApiRouteTests(unittest.TestCase):
     def setUp(self):
+        @asynccontextmanager
+        async def test_lifespan(application):
+            application.state.test_lifespan = True
+            yield
+
+        self.original_lifespan = app.router.lifespan_context
+        app.router.lifespan_context = test_lifespan
         app.dependency_overrides[get_chat_service] = lambda: FakeChatService()
         self.client = TestClient(app)
 
     def tearDown(self):
         app.dependency_overrides.clear()
+        app.router.lifespan_context = self.original_lifespan
 
     def test_health_route(self):
         response = self.client.get("/health")

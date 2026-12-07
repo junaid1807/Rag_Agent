@@ -2,19 +2,24 @@ import argparse
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command, Interrupt
+from sqlalchemy import create_engine
 
 from app.agents.graph import build_agent
 from app.api.routes.chat import router as chat_router
 from app.api.routes.health import router as health_router
+from app.db.config import (
+    checkpoint_connection_string,
+    database_url_from_environment,
+)
+from app.db.memory_store import PostgresMemoryStore
 from app.llm.client import MODEL_NAME, create_chat_model
-from app.memory.long_term_memory import AgentMemory, SQLiteMemoryStore
+from app.memory.long_term_memory import AgentMemory
 from app.middleware.agent_middleware import redact_pii_text
 from app.services.chat_service import (
     ChatService,
@@ -23,8 +28,15 @@ from app.services.chat_service import (
 )
 from app.tools.mcp.client import mcp_tools_session
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_MEMORY_DB = PROJECT_ROOT / "storage" / "agent_memory.sqlite3"
+
+def _ensure_async_postgres_event_loop() -> None:
+    loop = asyncio.get_running_loop()
+    if os.name == "nt" and isinstance(loop, asyncio.ProactorEventLoop):
+        raise RuntimeError(
+            "AsyncPostgresSaver requires a SelectorEventLoop on Windows, but the "
+            "MCP stdio transport requires ProactorEventLoop. Run persistent "
+            "PostgreSQL mode under WSL/Linux."
+        )
 
 
 @asynccontextmanager
@@ -33,15 +45,19 @@ async def lifespan(application: FastAPI):
     os.environ.setdefault("LANGSMITH_PROJECT", "rag-agent")
     os.environ["LANGGRAPH_STRICT_MSGPACK"] = "true"
 
-    database_path = Path(
-        os.getenv("RAG_AGENT_MEMORY_DB", str(DEFAULT_MEMORY_DB))
-    ).expanduser().resolve()
-    database_path.parent.mkdir(parents=True, exist_ok=True)
-    memory_store = SQLiteMemoryStore(database_path)
-
-    async with AsyncSqliteSaver.from_conn_string(str(database_path)) as checkpointer:
-        application.state.chat_service = ChatService(memory_store, checkpointer)
-        yield
+    _ensure_async_postgres_event_loop()
+    database_url = database_url_from_environment()
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        memory_store = PostgresMemoryStore(engine)
+        async with AsyncPostgresSaver.from_conn_string(
+            checkpoint_connection_string(database_url)
+        ) as checkpointer:
+            await checkpointer.setup()
+            application.state.chat_service = ChatService(memory_store, checkpointer)
+            yield
+    finally:
+        engine.dispose()
 
 
 app = FastAPI(title="Rag Agent API", lifespan=lifespan)
@@ -237,11 +253,15 @@ async def discover_mcp_tool_names() -> list[str]:
 
 async def run_persistent_mode(
     args: argparse.Namespace,
-    database_path: Path,
-    memory_store: SQLiteMemoryStore,
+    database_url: str,
+    memory_store: PostgresMemoryStore,
 ) -> None:
     os.environ["LANGGRAPH_STRICT_MSGPACK"] = "true"
-    async with AsyncSqliteSaver.from_conn_string(str(database_path)) as checkpointer:
+    _ensure_async_postgres_event_loop()
+    async with AsyncPostgresSaver.from_conn_string(
+        checkpoint_connection_string(database_url)
+    ) as checkpointer:
+        await checkpointer.setup()
         memory = AgentMemory(
             user_id=args.user_id,
             store=memory_store,
@@ -286,9 +306,8 @@ def main() -> None:
         help="Namespace for semantic and episodic memories (default: local).",
     )
     parser.add_argument(
-        "--memory-db",
-        default=str(DEFAULT_MEMORY_DB),
-        help=f"SQLite database for persistent memory (default: {DEFAULT_MEMORY_DB}).",
+        "--database-url",
+        help="PostgreSQL SQLAlchemy URL (default: DATABASE_URL or POSTGRES_PASSWORD).",
     )
     parser.add_argument(
         "--thread-id",
@@ -303,10 +322,13 @@ def main() -> None:
         print("MCP tools: " + ", ".join(tool_names))
         return
 
-    database_path = Path(args.memory_db).expanduser().resolve()
-    database_path.parent.mkdir(parents=True, exist_ok=True)
-    memory_store = SQLiteMemoryStore(database_path)
-    asyncio.run(run_persistent_mode(args, database_path, memory_store))
+    database_url = args.database_url or database_url_from_environment()
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        memory_store = PostgresMemoryStore(engine)
+        asyncio.run(run_persistent_mode(args, database_url, memory_store))
+    finally:
+        engine.dispose()
 
 
 if __name__ == "__main__":

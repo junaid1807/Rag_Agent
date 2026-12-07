@@ -8,8 +8,11 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.store.memory import InMemoryStore
+from sqlalchemy import create_engine
 
 from app.main import run_agent_turn
+from app.db import Base
+from app.db.memory_store import PostgresMemoryStore
 from app.memory.long_term_memory import AgentMemory, SQLiteMemoryStore
 
 
@@ -110,6 +113,59 @@ class AgentMemoryTests(unittest.TestCase):
                 ),
                 "",
             )
+
+    def test_postgres_store_restores_semantic_and_episodic_memories(self):
+        engine = create_engine("sqlite://")
+        try:
+            Base.metadata.create_all(engine)
+            first_memory = AgentMemory(
+                user_id="alice",
+                store=PostgresMemoryStore(
+                    engine,
+                    embeddings=FakeEmbeddings(size=4),
+                ),
+            )
+            first_memory.remember_semantic("My name is Muhammed Junaid.")
+            first_memory.record_episode(
+                "thread-1",
+                "What is my name?",
+                "Your name is Muhammed Junaid.",
+            )
+
+            restored_memory = AgentMemory(
+                user_id="alice",
+                store=PostgresMemoryStore(
+                    engine,
+                    embeddings=FakeEmbeddings(size=4),
+                ),
+            )
+
+            self.assertEqual(
+                restored_memory.list_semantic_memories(),
+                ["My name is Muhammed Junaid."],
+            )
+            self.assertIn(
+                "Your name is Muhammed Junaid.",
+                restored_memory.retrieve_context(
+                    "What is my name?",
+                    thread_id="thread-1",
+                ),
+            )
+            self.assertEqual(
+                AgentMemory(
+                    user_id="bob",
+                    store=PostgresMemoryStore(
+                        engine,
+                        embeddings=FakeEmbeddings(size=4),
+                    ),
+                ).retrieve_context(
+                    "What is my name?",
+                    thread_id="thread-1",
+                ),
+                "",
+            )
+        finally:
+            engine.dispose()
 
 
 class CheckpointMemoryTests(unittest.IsolatedAsyncioTestCase):

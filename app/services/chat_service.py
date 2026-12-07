@@ -205,42 +205,77 @@ class ChatService:
             )
             return self._result(result, memory, thread_id, safe_prompt)
 
-    async def approve(
-        self,
-        thread_id: str,
-        submitted_decisions: list[dict[str, Any]],
-    ) -> ChatResult:
+    async def approve(self, thread_id, submitted_decisions):
+
         normalized_thread_id = thread_id.strip()
-        if not normalized_thread_id:
-            raise ValueError("thread_id must not be empty.")
 
         memory = AgentMemory(
             user_id=normalized_thread_id,
             store=self.memory_store,
             checkpointer=self.checkpointer,
         )
+
         config = agent_config(memory, normalized_thread_id)
 
         async with mcp_tools_session() as tools:
+
             agent = build_agent(create_chat_model(), tools, memory)
+
+            # 1. Retrieve the existing agent state
             snapshot = await agent.aget_state(config)
+
             interrupts = [
                 interrupt
                 for task in snapshot.tasks
                 for interrupt in task.interrupts
             ]
+
             if not interrupts:
                 raise LookupError("No approval is pending for this thread.")
 
+            # 2. Extract pending actions
             actions = _interrupt_actions(interrupts)
+
+            # 3. Build decisions BEFORE printing them
             decisions = _build_decisions(actions, submitted_decisions)
-            prompt = redact_pii_text(_latest_user_request(snapshot.values))
+
+            # 4. Debug information
+            print("\n========== BEFORE APPROVAL ==========")
+            print("Thread ID:", normalized_thread_id)
+            print("Next nodes:", snapshot.next)
+            print("Pending interrupts:", snapshot.interrupts)
+            print("Actions:", actions)
+            print("Submitted decisions:", decisions)
+            print("=====================================\n")
+
+            # 5. Resume the interrupted agent
+            prompt = redact_pii_text(
+                _latest_user_request(snapshot.values)
+            )
+
             result = await agent.ainvoke(
                 Command(resume={"decisions": decisions}),
                 config=config,
             )
-            return self._result(result, memory, normalized_thread_id, prompt)
 
+            # 6. Debug the resumed result
+            print("\n========== AFTER APPROVAL ==========")
+            print("Result:", result)
+            print("New interrupts:", result.get("__interrupt__", []))
+
+            new_snapshot = await agent.aget_state(config)
+
+            print("Next nodes:", new_snapshot.next)
+            print("Remaining tasks:", new_snapshot.tasks)
+            print("====================================\n")
+
+            return self._result(
+                result,
+                memory,
+                normalized_thread_id,
+                prompt,
+            )
+        
     def _result(
         self,
         result: dict[str, Any],
