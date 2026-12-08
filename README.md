@@ -215,7 +215,7 @@ The focused `tests.test_guardrails` run passes all 3 tests.
 `langchain-groq` · `langchain-mcp-adapters` · `mcp` · `langgraph` · `llama-index` · `ragas`
 
 
-### Commands
+### Tesing Commands
 1. 
 - python -m app.main --interactive --user-id local --thread-id t1
 - python -m app.main --prompt "Tell me about my project Tea leaf disease detection, a sentence." --thread-id Junaid
