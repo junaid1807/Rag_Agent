@@ -240,13 +240,6 @@ class ChatService:
             decisions = _build_decisions(actions, submitted_decisions)
 
             # 4. Debug information
-            print("\n========== BEFORE APPROVAL ==========")
-            print("Thread ID:", normalized_thread_id)
-            print("Next nodes:", snapshot.next)
-            print("Pending interrupts:", snapshot.interrupts)
-            print("Actions:", actions)
-            print("Submitted decisions:", decisions)
-            print("=====================================\n")
 
             # 5. Resume the interrupted agent
             prompt = redact_pii_text(
@@ -258,16 +251,8 @@ class ChatService:
                 config=config,
             )
 
-            # 6. Debug the resumed result
-            print("\n========== AFTER APPROVAL ==========")
-            print("Result:", result)
-            print("New interrupts:", result.get("__interrupt__", []))
-
+            
             new_snapshot = await agent.aget_state(config)
-
-            print("Next nodes:", new_snapshot.next)
-            print("Remaining tasks:", new_snapshot.tasks)
-            print("====================================\n")
 
             return self._result(
                 result,
