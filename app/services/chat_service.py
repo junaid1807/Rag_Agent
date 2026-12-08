@@ -251,8 +251,10 @@ class ChatService:
                 config=config,
             )
 
-            
+            # 6. Debug the resumed result
+
             new_snapshot = await agent.aget_state(config)
+
 
             return self._result(
                 result,

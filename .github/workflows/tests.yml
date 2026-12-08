@@ -1,0 +1,65 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch/PR cancels the older, still-running run.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The tests use fake models/tools, so no secrets are needed or passed in.
+      LANGSMITH_TRACING: "false"
+      TOKENIZERS_PARALLELISM: "false"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python (version from .python-version)
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      # --locked fails if pyproject.toml and uv.lock disagree (run `uv lock` to fix).
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # test_mcp_client starts the real MCP server, which loads the BGE embedding
+      # model. Cache it so only the first run downloads it.
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/llama_index
+          key: embedding-bge-small-en-v1.5
+
+      - name: Warm the embedding model cache
+        run: >
+          uv run python -c "from llama_index.embeddings.huggingface import
+          HuggingFaceEmbedding;
+          HuggingFaceEmbedding(model_name='BAAI/bge-small-en-v1.5')"
+
+      # `python -m pytest` (not bare `pytest`) puts the repo root on sys.path,
+      # which the tests need for `from app...` and `from evaluation...`.
+      - name: Run tests
+        run: uv run python -m pytest tests -v -ra
