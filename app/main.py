@@ -13,6 +13,7 @@ from sqlalchemy import create_engine
 from app.agents.graph import build_agent
 from app.api.routes.chat import router as chat_router
 from app.api.routes.health import router as health_router
+from app.api.security import require_api_keys
 from app.db.config import (
     checkpoint_connection_string,
     database_url_from_environment,
@@ -42,6 +43,7 @@ def _ensure_async_postgres_event_loop() -> None:
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     load_dotenv()
+    require_api_keys()
     os.environ.setdefault("LANGSMITH_PROJECT", "rag-agent")
     os.environ["LANGGRAPH_STRICT_MSGPACK"] = "true"
 

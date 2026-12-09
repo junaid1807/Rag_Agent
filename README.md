@@ -65,8 +65,7 @@ docs/           Design notes and sample documents
 uv sync
 
 # 2. Configure the environment
-cp .env.example .env
-#    then set GROQ_API_KEY and POSTGRES_PASSWORD in .env
+#    create .env and set GROQ_API_KEY and POSTGRES_PASSWORD (see Configuration)
 
 # 3. Start PostgreSQL and apply the schema
 docker compose up -d postgres
@@ -102,6 +101,7 @@ Set these in `.env` (git-ignored) or in the process environment.
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `GROQ_API_KEY` | Yes | | Groq model access |
+| `RAG_AGENT_API_KEYS` | Yes for the REST API | | Comma-separated `user_id:key` pairs used to authenticate API requests |
 | `POSTGRES_PASSWORD` | Yes, unless `DATABASE_URL` is set | | Password for the local PostgreSQL container and connection |
 | `DATABASE_URL` | No | built from the values below | Full SQLAlchemy URL; overrides the individual settings |
 | `POSTGRES_USER` | No | `rag_agent` | Database user |
@@ -165,6 +165,10 @@ uvicorn app.main:app --reload --port 8000
 
 Interactive docs are at `http://localhost:8000/docs`.
 
+### Swagger Demo
+
+![FastAPI Swagger UI walkthrough](./Screen%20Recording%20-%20Dec%2010%2C%202026.gif)
+
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Liveness check |
@@ -176,10 +180,13 @@ Interactive docs are at `http://localhost:8000/docs`.
 ```bash
 curl -X POST http://localhost:8000/api/chat \
   -H "Content-Type: application/json" \
+  -H "X-API-Key: replace-with-your-user-api-key" \
   -d '{"message": "What is in my knowledge base?"}'
 ```
 
-The response contains `thread_id`. Pass it on later requests to continue the conversation.
+Configure `RAG_AGENT_API_KEYS` as comma-separated `user_id:key` pairs in `.env`.
+The API identifies each user from the supplied key; use the same key on later
+requests to continue that user's conversations.
 
 **Approval flow.** Web, ArXiv and Wikipedia calls require approval. When the agent
 requests one, the response has `status: "approval_required"` and lists the proposed actions:
@@ -197,13 +204,14 @@ Resume with one decision per action (`approve`, `reject`, or `edit` with a repla
 ```bash
 curl -X POST http://localhost:8000/api/chat/approve \
   -H "Content-Type: application/json" \
+  -H "X-API-Key: replace-with-your-user-api-key" \
   -d '{"thread_id": "abc123", "decisions": [{"type": "approve"}]}'
 ```
 
 A completed turn returns `{"status": "completed", "thread_id": "...", "answer": "..."}`.
 
-> **Security.** The API has no authentication yet. Keep it bound to localhost and
-> do not expose it to untrusted networks.
+> **Security.** Chat routes require the `X-API-Key` header. Keep the API bound to
+> localhost and do not expose it to untrusted networks.
 
 ## Safety and reliability
 

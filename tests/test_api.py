@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+import os
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +12,7 @@ from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command, Interrupt
 
 from app.api.dependencies import get_chat_service
+from app.api.security import API_KEYS_ENV
 from app.main import app
 from app.services.chat_service import (
     ChatService,
@@ -22,7 +24,7 @@ from app.services.chat_service import (
 
 
 class FakeChatService:
-    async def submit(self, prompt, thread_id):
+    async def submit(self, prompt, thread_id, user_id):
         return ChatResult(
             thread_id=thread_id,
             actions=[
@@ -33,7 +35,7 @@ class FakeChatService:
             ],
         )
 
-    async def approve(self, thread_id, decisions):
+    async def approve(self, thread_id, decisions, user_id):
         return ChatResult(thread_id=thread_id, answer="Agent response")
 
 
@@ -47,7 +49,10 @@ class ApiRouteTests(unittest.TestCase):
         self.original_lifespan = app.router.lifespan_context
         app.router.lifespan_context = test_lifespan
         app.dependency_overrides[get_chat_service] = lambda: FakeChatService()
-        self.client = TestClient(app)
+        env = patch.dict(os.environ, {API_KEYS_ENV: "tester:test-key"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.client = TestClient(app, headers={"X-API-Key": "test-key"})
 
     def tearDown(self):
         app.dependency_overrides.clear()
@@ -182,10 +187,11 @@ class ChatServiceApprovalTests(unittest.IsolatedAsyncioTestCase):
             patch("app.services.chat_service.create_chat_model"),
             patch("app.services.chat_service.build_agent", return_value=fake_agent),
         ):
-            pending = await service.submit("Search for a contact", "thread-1")
+            pending = await service.submit("Search for a contact", "thread-1", "alice")
             completed = await service.approve(
                 "thread-1",
                 [{"type": "approve"}],
+                "alice",
             )
 
         self.assertEqual(

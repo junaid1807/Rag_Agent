@@ -5,9 +5,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.api.dependencies import get_chat_service
+from app.api.security import Principal, authenticated_user
 from app.services.chat_service import ChatResult, ChatService
 
-router = APIRouter(prefix="/api/chat", tags=["chat"])
+router = APIRouter(
+    prefix="/api/chat",
+    tags=["chat"],
+    dependencies=[Depends(authenticated_user)],
+)
 
 
 class ChatRequest(BaseModel):
@@ -60,12 +65,13 @@ def _response(result: ChatResult) -> ChatResultResponse:
 async def chat(
     request: ChatRequest,
     service: ChatService = Depends(get_chat_service),
+    user: Principal = Depends(authenticated_user),
 ) -> ChatResultResponse:
     thread_id = (request.thread_id or uuid4().hex).strip()
     if not thread_id:
         raise HTTPException(status_code=422, detail="thread_id must not be empty.")
     try:
-        result = await service.submit(request.message, thread_id)
+        result = await service.submit(request.message, thread_id, user.user_id)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     return _response(result)
@@ -75,11 +81,13 @@ async def chat(
 async def approve(
     request: ApprovalRequest,
     service: ChatService = Depends(get_chat_service),
+    user: Principal = Depends(authenticated_user),
 ) -> ChatResultResponse:
     try:
         result = await service.approve(
             request.thread_id,
             [decision.model_dump(exclude_none=True) for decision in request.decisions],
+            user.user_id,
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error

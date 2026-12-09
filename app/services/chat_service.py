@@ -20,6 +20,11 @@ class ChatResult:
     actions: list[dict[str, Any]] | None = None
 
 
+def scoped_thread_id(user_id: str, thread_id: str) -> str:
+    """Namespace a client thread under its owner."""
+    return f"{user_id}:{thread_id}"
+
+
 def prepare_agent_turn(
     prompt: str,
     memory: AgentMemory,
@@ -184,18 +189,27 @@ class ChatService:
         self.memory_store = memory_store
         self.checkpointer = checkpointer
 
-    async def submit(self, prompt: str, thread_id: str) -> ChatResult:
-        normalized_prompt = prompt.strip()
-        if not normalized_prompt:
-            raise ValueError("Message must not be empty.")
-
-        memory = AgentMemory(
-            user_id=thread_id,
+    def _memory_for(self, user_id: str) -> AgentMemory:
+        return AgentMemory(
+            user_id=user_id,
             store=self.memory_store,
             checkpointer=self.checkpointer,
         )
-        safe_prompt, message = prepare_agent_turn(normalized_prompt, memory, thread_id)
-        config = agent_config(memory, thread_id)
+
+    async def submit(self, prompt: str, thread_id: str, user_id: str) -> ChatResult:
+        normalized_prompt = prompt.strip()
+        if not normalized_prompt:
+            raise ValueError("Message must not be empty.")
+        public_thread_id = thread_id.strip()
+        if not public_thread_id:
+            raise ValueError("thread_id must not be empty.")
+
+        memory = self._memory_for(user_id)
+        internal_thread_id = scoped_thread_id(memory.user_id, public_thread_id)
+        safe_prompt, message = prepare_agent_turn(
+            normalized_prompt, memory, internal_thread_id
+        )
+        config = agent_config(memory, internal_thread_id)
 
         async with mcp_tools_session() as tools:
             agent = build_agent(create_chat_model(), tools, memory)
@@ -203,81 +217,66 @@ class ChatService:
                 {"messages": [{"role": "user", "content": message}]},
                 config=config,
             )
-            return self._result(result, memory, thread_id, safe_prompt)
+            return self._result(
+                result, memory, public_thread_id, internal_thread_id, safe_prompt
+            )
 
-    async def approve(self, thread_id, submitted_decisions):
+    async def approve(
+        self,
+        thread_id: str,
+        submitted_decisions: list[dict[str, Any]],
+        user_id: str,
+    ) -> ChatResult:
+        public_thread_id = thread_id.strip()
+        if not public_thread_id:
+            raise ValueError("thread_id must not be empty.")
 
-        normalized_thread_id = thread_id.strip()
-
-        memory = AgentMemory(
-            user_id=normalized_thread_id,
-            store=self.memory_store,
-            checkpointer=self.checkpointer,
-        )
-
-        config = agent_config(memory, normalized_thread_id)
+        memory = self._memory_for(user_id)
+        internal_thread_id = scoped_thread_id(memory.user_id, public_thread_id)
+        config = agent_config(memory, internal_thread_id)
 
         async with mcp_tools_session() as tools:
-
             agent = build_agent(create_chat_model(), tools, memory)
-
-            # 1. Retrieve the existing agent state
             snapshot = await agent.aget_state(config)
-
             interrupts = [
                 interrupt
                 for task in snapshot.tasks
                 for interrupt in task.interrupts
             ]
-
             if not interrupts:
                 raise LookupError("No approval is pending for this thread.")
 
-            # 2. Extract pending actions
             actions = _interrupt_actions(interrupts)
-
-            # 3. Build decisions BEFORE printing them
             decisions = _build_decisions(actions, submitted_decisions)
-
-            # 4. Debug information
-
-            # 5. Resume the interrupted agent
-            prompt = redact_pii_text(
-                _latest_user_request(snapshot.values)
-            )
-
+            prompt = redact_pii_text(_latest_user_request(snapshot.values))
             result = await agent.ainvoke(
                 Command(resume={"decisions": decisions}),
                 config=config,
             )
-
-            # 6. Debug the resumed result
-
-            new_snapshot = await agent.aget_state(config)
-
-
             return self._result(
                 result,
                 memory,
-                normalized_thread_id,
+                public_thread_id,
+                internal_thread_id,
                 prompt,
             )
-        
+
     def _result(
         self,
         result: dict[str, Any],
         memory: AgentMemory,
-        thread_id: str,
+        public_thread_id: str,
+        internal_thread_id: str,
         prompt: str,
     ) -> ChatResult:
         interrupts = result.get("__interrupt__", ())
         if interrupts:
             actions = _interrupt_actions(list(interrupts))
             return ChatResult(
-                thread_id=thread_id,
+                thread_id=public_thread_id,
                 actions=_public_actions(actions),
             )
 
         answer = str(result["messages"][-1].content)
-        memory.record_episode(thread_id, prompt, answer)
-        return ChatResult(thread_id=thread_id, answer=answer)
+        memory.record_episode(internal_thread_id, prompt, answer)
+        return ChatResult(thread_id=public_thread_id, answer=answer)
