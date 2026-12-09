@@ -15,5 +15,35 @@ services:
       timeout: 5s
       retries: 10
 
+  api:
+    build:
+      context: .
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ""
+      POSTGRES_DB: rag_agent
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: rag_agent
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - faiss_data:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+
 volumes:
+  faiss_data:
   postgres_data:

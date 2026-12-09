@@ -1,0 +1,23 @@
+.git
+.venv
+.venv-wsl
+__pycache__
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.ipynb_checkpoints
+.env
+.env.*
+!.env.example
+tests
+notebooks
+evaluation
+docs
+storage/*.sqlite3*
+storage/ragas_evaluation.json
+Screen Recording - Dec 10, 2026.gif
+*.log
+dist
+build

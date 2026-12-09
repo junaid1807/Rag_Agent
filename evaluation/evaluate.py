@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -88,19 +89,30 @@ async def answer_from_context(model: Any, question: str, contexts: list[str]) ->
         f"Context:\n{context_text or 'No relevant context found.'}\n\n"
         f"Question:\n{question}"
     )
-    response = await model.ainvoke([HumanMessage(content=prompt)])
-    return str(response.content).strip()
+    for attempt in range(6):
+        try:
+            response = await model.ainvoke([HumanMessage(content=prompt)])
+            return str(response.content).strip()
+        except Exception as exc:  # Groq free tier raises 429 rate-limit errors
+            if attempt == 5 or not any(k in str(exc).lower() for k in ("429", "rate")):
+                raise
+            wait = 15 * (attempt + 1)
+            print(f"Rate limited, retrying in {wait}s...")
+            await asyncio.sleep(wait)
 
 
 async def build_evaluation_dataset(
     cases: list[dict[str, str]],
-    top_k: int = 5,
+    top_k: int = 3,
+    delay: float = 10.0,
 ) -> list[dict[str, Any]]:
     model = create_chat_model()
     index = load_rag_index()
     rows: list[dict[str, Any]] = []
 
-    for case in cases:
+    for position, case in enumerate(cases):
+        if position:
+            await asyncio.sleep(delay)
         contexts = retrieve_contexts(index, case["question"], top_k=top_k)
         response = await answer_from_context(model, case["question"], contexts)
         rows.append(
@@ -118,7 +130,8 @@ def run_ragas_evaluation(
     rows: list[dict[str, Any]],
 ) -> dict[str, Any]:
     from ragas import EvaluationDataset, evaluate
-    from ragas.metrics import AnswerAccuracy, ContextRecall, Faithfulness
+    from ragas.run_config import RunConfig
+    from ragas.metrics import ContextRecall, FactualCorrectness, Faithfulness
 
     dataset = EvaluationDataset.from_list(rows)
     model = create_chat_model()
@@ -127,30 +140,30 @@ def run_ragas_evaluation(
         metrics=[
             Faithfulness(llm=model),
             ContextRecall(llm=model),
-            AnswerAccuracy(llm=model),
+            FactualCorrectness(llm=model),
         ],
         llm=model,
-        raise_exceptions=True,
+        # One call at a time, with long retries, to stay inside free-tier limits.
+        run_config=RunConfig(max_workers=1, max_retries=10, max_wait=60, timeout=300),
+        raise_exceptions=False,
         show_progress=True,
     )
 
     scores = result.to_pandas().to_dict(orient="records")
-    aggregate: dict[str, float] = {}
+    # Replace NaN with None: NaN breaks averages and is not valid JSON.
     for row in scores:
         for name, value in row.items():
-            if isinstance(value, (int, float)) and name not in {
-                "user_input",
-                "retrieved_contexts",
-                "response",
-                "reference",
-            }:
-                values = [
-                    item[name]
-                    for item in scores
-                    if isinstance(item.get(name), (int, float))
-                ]
-                if values:
-                    aggregate[name] = sum(values) / len(values)
+            if isinstance(value, float) and math.isnan(value):
+                row[name] = None
+                print(f"WARNING: no {name} score for: {row.get('user_input')}")
+
+    aggregate: dict[str, float] = {}
+    for name in {key for row in scores for key in row}:
+        values = [
+            row[name] for row in scores if isinstance(row.get(name), (int, float))
+        ]
+        if values:
+            aggregate[name] = sum(values) / len(values)
 
     return {
         "model": MODEL_NAME,
@@ -189,8 +202,20 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--top-k",
         type=int,
-        default=5,
-        help="Number of local RAG contexts to retrieve (default: 5).",
+        default=3,
+        help="Number of local RAG contexts to retrieve (default: 3).",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Only evaluate the first N dataset questions.",
+    )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=10.0,
+        help="Seconds to wait between answer-generation calls (default: 10).",
     )
     return parser.parse_args()
 
@@ -202,7 +227,11 @@ def main() -> None:
         raise ValueError("--top-k must be at least 1.")
 
     cases = load_evaluation_cases(args.dataset)
-    rows = asyncio.run(build_evaluation_dataset(cases, top_k=args.top_k))
+    if args.limit:
+        cases = cases[: args.limit]
+    rows = asyncio.run(
+        build_evaluation_dataset(cases, top_k=args.top_k, delay=args.delay)
+    )
     payload = run_ragas_evaluation(rows)
     output_path = write_evaluation_output(args.output, payload)
 

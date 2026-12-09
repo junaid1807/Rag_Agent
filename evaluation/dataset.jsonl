@@ -1,1 +1,6 @@
-{"question":"What does the local knowledge base say about RAG?","reference":"The local knowledge base contains project documentation describing retrieval-augmented generation and this RAG chatbot."}
+{"question": "What is Retrieval-Augmented Generation?", "reference": "RAG combines large language models with external knowledge retrieval."}
+{"question": "How does RAG reduce hallucinations?", "reference": "Relevant documents are fetched from a vector store and passed to the LLM as context, so the response is grounded."}
+{"question": "What is FAISS?", "reference": "FAISS is a library for efficient similarity search and clustering of dense vectors."}
+{"question": "Which index types does FAISS provide?", "reference": "FAISS provides Flat (exact), IVF (approximate) and HNSW (graph-based) indexes."}
+{"question": "What is LlamaIndex used for?", "reference": "LlamaIndex is a data framework for building LLM applications, with data connectors, indexing and query engines."}
+{"question": "What does the ReAct paradigm let an agent do?", "reference": "A ReAct agent reasons, calls tools, observes the results and iterates until it reaches a final answer."}
