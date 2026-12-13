@@ -111,6 +111,7 @@ Set these in `.env` (git-ignored) or in the process environment.
 | `LANGSMITH_TRACING` | No | off | Set to `true` to enable tracing |
 | `LANGSMITH_API_KEY` | With tracing | | LangSmith key |
 | `LANGSMITH_PROJECT` | No | | LangSmith project name |
+| `FRONTEND_ORIGINS` | No | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed by the REST API |
 
 Database files live in the named Docker volume `postgres_data`.
 
@@ -160,10 +161,35 @@ episodic records and checkpoints all survive process restarts.
 ### REST API
 
 ```bash
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8001
 ```
 
-Interactive docs are at `http://localhost:8000/docs`.
+Interactive docs are at `http://localhost:8001/docs`.
+
+### React frontend
+
+The React/Vite client lives in `frontend/`. Start the API, then run:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite proxies `/api` requests to
+`http://localhost:8001`; override `VITE_API_BASE_URL` when deploying. Enter an
+API key in the connection dialog to use the current API-key authentication. The
+key is not in the frontend bundle or saved to browser storage, but it is
+available to the browser and this direct API-key flow is for local development
+only. Production needs Google OIDC or a server-side session/BFF; neither is
+implemented yet. Configure trusted origins with `FRONTEND_ORIGINS` and do not
+expose the API to untrusted networks.
+
+Conversation labels, thread IDs and displayed message history are stored in the
+browser's local storage. The API currently provides no conversation-list or
+history endpoint, so this local list is what lets the client switch between
+threads. Retrieved source citations and completed tool traces are also not
+returned by the current API; only pending approval actions can be displayed.
 
 ### Swagger Demo
 

@@ -9,6 +9,7 @@ wheels/
 # Virtual environments
 .venv
 .venv-wsl/
+node_modules/
 
 .env
 
