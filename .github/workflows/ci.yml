@@ -2,11 +2,12 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [Production]
   pull_request:
+    branches: [Production]
   workflow_dispatch:
 
-# A newer push to the same branch/PR cancels the older, still-running run.
+# Cancel older runs when a newer push arrives.
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
@@ -16,19 +17,20 @@ permissions:
 
 jobs:
   pytest:
+    name: Backend Tests and Docker Build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+
     env:
-      # The tests use fake models/tools, so no secrets are needed or passed in.
       LANGSMITH_TRACING: "false"
       TOKENIZERS_PARALLELISM: "false"
       HF_HUB_DISABLE_TELEMETRY: "1"
 
     steps:
-      - name: Check out the repo
+      - name: Check out the repository
         uses: actions/checkout@v4
 
-      - name: Set up Python (version from .python-version)
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version-file: .python-version
@@ -39,12 +41,10 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      # --locked fails if pyproject.toml and uv.lock disagree (run `uv lock` to fix).
       - name: Install dependencies
         run: uv sync --locked
 
-      # test_mcp_client starts the real MCP server, which loads the BGE embedding
-      # model. Cache it so only the first run downloads it.
+      # Cache the BGE embedding model used by MCP tests.
       - name: Cache embedding model
         uses: actions/cache@v4
         with:
@@ -54,12 +54,14 @@ jobs:
           key: embedding-bge-small-en-v1.5
 
       - name: Warm the embedding model cache
-        run: >
-          uv run python -c "from llama_index.embeddings.huggingface import
-          HuggingFaceEmbedding;
-          HuggingFaceEmbedding(model_name='BAAI/bge-small-en-v1.5')"
+        run: |
+          uv run python -c "
+          from llama_index.embeddings.huggingface import HuggingFaceEmbedding
+          HuggingFaceEmbedding(model_name='BAAI/bge-small-en-v1.5')
+          "
 
-      # `python -m pytest` (not bare `pytest`) puts the repo root on sys.path,
-      # which the tests need for `from app...` and `from evaluation...`.
       - name: Run tests
         run: uv run python -m pytest tests -v -ra
+
+      - name: Build Docker image
+        run: docker build -t rag-agent:ci .

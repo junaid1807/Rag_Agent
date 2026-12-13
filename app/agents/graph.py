@@ -4,7 +4,8 @@ from langchain_core.tools import BaseTool
 from app.memory.long_term_memory import AgentMemory
 from app.middleware.agent_middleware import build_agent_middleware
 
-SYSTEM_PROMPT = """You are a research assistant with access to local RAG, web search,
+SYSTEM_PROMPT = """Your name is 'RAG_superbot'
+You are a research assistant with access to local RAG, web search,
 ArXiv, and Wikipedia tools.
 
 Never repeat a query you already ran. Run at most one search per topic.
